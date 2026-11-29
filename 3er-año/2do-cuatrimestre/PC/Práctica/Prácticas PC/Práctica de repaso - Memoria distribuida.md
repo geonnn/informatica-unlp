@@ -167,14 +167,167 @@ Process Persona[id 1..P]
 ```vhdl
 PROCEDURE BC is
 	
-	TASK Central IS
-		ENTRY
-		ENTRY
+	TASK Central;
+	
+	TASK TYPE ApiBanco IS
+		ENTRY Consulta(c: OUT real; v: OUT real);
+	END ApiBanco;
+	
+	arrApisBancos: ARRAY(1..20) OF ApiBanco;
+	
+	TASK BODY Central IS
+		compra, venta: real;
+	BEGIN
+		loop
+			for i in 1..20 loop
+				SELECT
+					arrApisBancos(i).Consulta(compra, venta);
+					ActualizarPagina(i, compra, venta);
+				OR DELAY 5.0
+					MostrarVacio(i);
+				END SELECT;
+			end loop;
+			
+			DELAY (60.0*60.0*24.0); -- consulta todas las apis una vez por día.
+			
+		end loop;
 	END Central;
 	
-	TASK TYPE Bancos IS
-	END Central;
+	TASK BODY ApiBanco IS
+	BEGIN
+		loop
+			ACCEPT Consulta(c: OUT real; v: OUT real) do
+				c := ObtenerValorCompra;
+				v := ObtenerValorVenta;
+			END Consulta;
+		end loop;
+	END ApiBanco;
 	
 BEGIN
+	null;
 END BC;
+```
+
+## 2. Resolver el siguiente problema. En un negocio de cobros digitales hay P personas que deben pasar por la única caja de cobros para realizar el pago de sus boletas. Las personas son atendidas de acuerdo con el orden de llegada, teniendo prioridad aquellos que deben pagar menos de 5 boletas de los que pagan más. Adicionalmente, las personas ancianas tienen prioridad sobre los dos casos anteriores. Las personas entregan sus boletas al cajero y el dinero de pago; el cajero les devuelve el vuelto y los recibos de pago.
+```vhdl
+PROCEDURE CobrosDigitales IS
+	
+	TASK Caja IS
+		ENTRY Anciana(b: IN Boletas; d: IN real; v: OUT real; r: OUT Recibo);
+		ENTRY MenosDe5(b: IN Boletas; d: IN real; v: OUT real; r: OUT Recibo);
+		ENTRY SinPrioridad(b: IN Boletas; d: IN real; v: OUT real; r: OUT Recibo);
+	END Caja;
+	
+	TASK TYPE Persona;
+	
+	arrPersonas: ARRAY(1..P) OF Persona;
+	
+	TASK BODY Caja IS
+	BEGIN
+		loop
+			SELECT
+				ACCEPT Anciana(b: IN Boletas; d: IN real; v: OUT real; r: OUT Recibo) do
+					ProcesarPago(b, d, v, r); -- ProcesarPago toma boletas y dinero y saca el vuelto y el recibo por parámetros de salida en v y r.
+				END Anciana;
+			OR WHEN (Anciana'count = 0) =>
+				ACCEPT MenosDe5(b: IN Boletas; d: IN real; v: OUT real; r: OUT Recibo) do
+					ProcesarPago(b, d, v, r);
+				END MenosDe5;
+			OR WHEN (Anciana'count = 0 AND MenosDe5'count = 0) =>
+				ACCEPT SinPrioridad(b: IN Boletas; d: IN real; v: OUT real; r: OUT Recibo) do
+					ProcesarPago(b, d, v, r);
+				END SinPrioridad;
+			END SELECT;
+		end loop;
+	END Caja;
+	
+	TASK BODY Persona IS
+		boletas: Boletas;
+		dinero: real;
+		vuelto: real;
+		recibo: Recibo;
+	BEGIN
+		boletas := ObtenerBoletas;
+		dinero := ObtenerDinero(boletas);
+		if (EsAnciana) then
+			Caja.Anciana(boletas, dinero, vuelto, recibo);
+		elsif (boletas.Count < 5) then
+			Caja.MenosDe5(boletas, dinero, vuelto, recibo);
+		else
+			Caja.SinPrioridad(boletas, dinero, vuelto, recibo);
+		end if;
+	END Persona;
+	
+BEGIN
+	null;
+END CobrosDigitales;
+```
+## 3. Resolver el siguiente problema. La oficina central de una empresa de venta de indumentaria debe calcular cuántas veces fue vendido cada uno de los artículos de su catálogo. La empresa se compone de 100 sucursales y cada una de ellas maneja su propia base de datos de ventas. La oficina central cuenta con una herramienta que funciona de la siguiente manera: ante la consulta realizada para un artículo determinado, la herramienta envía el identificador del artículo a las sucursales, para que cada una calcule cuántas veces fue vendido en ella. Al final del procesamiento, la herramienta debe conocer cuántas veces fue vendido en total, considerando todas las sucursales. Cuando ha terminado de procesar un artículo comienza con el siguiente (suponga que la herramienta tiene una función generarArtículo() que retorna el siguiente ID a consultar).  Nota: maximizar la concurrencia. Existe una función ObtenerVentas(ID) que retorna la cantidad de veces que fue vendido el artículo con identificador ID en la base de la sucursal que la llama.
+```vhdl
+PROCEDURE Indumentaria IS
+	
+	TASK Central IS
+		ENTRY PedidoArt(a: OUT integer);
+		ENTRY ResultadoArt(v: IN integer);
+		ENTRY Barrera;
+	END Central;
+		
+	TASK TYPE Sucursal;
+	
+	arrSucursales: ARRAY(1..100) OF Sucursal;
+	
+	TASK BODY Central IS
+		idA: integer;
+		cantVentas: integer;
+	BEGIN
+		idA := GenerarArticulo;
+		
+		while (idA <> -1) loop
+			
+			cantVentas := 0;
+			for i in 1..(100*2) loop
+				SELECT
+					ACCEPT PedidoArt(a: OUT integer) do
+						a := idA;
+					END PedidoArt;
+				OR
+					ACCEPT ResultadoArt(v: IN integer) do
+						cantVentas := cantVentas + v;
+					END ResultadoArt;
+				END SELECT;
+			end loop;
+			
+			AlmacenarResultado(idA, cantVentas);
+			
+			idA := GenerarArticulo;
+			
+			for i in 1..100 loop
+				ACCEPT Barrera;
+			end loop;
+			
+		end loop;
+		
+		for i in 1..100 loop
+			ACCEPT PedidoArt(a: OUT integer) do
+				a := -1;
+			END PedidoArt;
+		end loop;
+	END Central;
+	
+	TASK BODY Sucursal IS
+		idA: integer;
+		ventas: integer;
+	BEGIN
+		Central.PedidoArt(idA);
+		while (idA <> -1) loop
+			ventas := ObtenerVentas(idA);
+			Central.ResultadoArt(ventas);
+			Central.Barrera;
+			Central.PedidoArt(idA);
+		end loop;
+	END Sucursal;
+	
+BEGIN
+	null;
+END Indumentaria;
 ```
