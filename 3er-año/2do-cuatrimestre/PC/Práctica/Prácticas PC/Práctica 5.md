@@ -326,7 +326,7 @@ BEGIN
 END ej2;
 ```
 ### c) Implemente una solución donde los clientes se retiran si no son atendidos inmediatamente.
-```ADA
+```vhdl
 PROCEDURE ej2 IS
 
 	TASK Empleado IS
@@ -410,7 +410,7 @@ Se dispone de un sistema compuesto por 1 central y 2 procesos periféricos, que 
 - La central siempre comienza su ejecución tomando una señal del proceso 1; luego toma aleatoriamente señales de cualquiera de los dos indefinidamente. Al recibir una señal de proceso 2, recibe señales del mismo proceso durante 3 minutos.
 - Los procesos periféricos envían señales continuamente a la central. La señal del proceso 1 será considerada vieja (se desecha) si en 2 minutos no fue recibida. Si la señal del proceso 2 no puede ser recibida inmediatamente, entonces espera 1 minuto y vuelve a mandarla (no se desecha).
 
-```ADA
+```vhdl
 PROCEDURE ej3 IS
 	
 	TASK Central IS
@@ -613,7 +613,7 @@ END ej4;
 ## Ejercicio 5
 En un sistema para acreditar carreras universitarias, hay UN Servidor que atiende pedidos de U Usuarios de a uno a la vez y de acuerdo con el orden en que se hacen los pedidos. Cada usuario trabaja en el documento a presentar, y luego lo envía al servidor; espera la respuesta de este que le indica si está todo bien o hay algún error. Mientras haya algún error, vuelve a trabajar con el documento y a enviarlo al servidor. Cuando el servidor le responde que está todo bien, el usuario se retira. Cuando un usuario envía un pedido espera a lo sumo 2 minutos a que sea recibido por el servidor, pasado ese tiempo espera un minuto y vuelve a intentarlo (usando el mismo documento).
 
-```Ada
+```vhdl
 PROCEDURE ej5 IS
 	
 	TASK Servidor IS
@@ -669,7 +669,7 @@ END ej5;
 En una playa hay 5 equipos de 4 personas cada uno (en total son 20 personas donde cada una conoce previamente a que equipo pertenece). Cuando las personas van llegando esperan con los de su equipo hasta que el mismo esté completo (hayan llegado los 4 integrantes), a partir de ese momento el equipo comienza a jugar. El juego consiste en que cada integrante del grupo junta 15 monedas de a una en una playa (las monedas pueden ser de 1, 2 o 5 pesos) y se suman los montos de las 60 monedas conseguidas en el grupo. Al finalizar cada persona debe conocer el grupo que más dinero junto.
 **Nota:** maximizar la concurrencia. Suponga que para simular la búsqueda de una moneda por parte de una persona existe una función *Moneda()* que retorna el valor de la moneda encontrada.
 
-```Ada
+```vhdl
 PROCEDURE ej6 IS
 	
 	TASK TYPE Equipo IS
@@ -783,7 +783,7 @@ END ej6;
 Se debe calcular el valor promedio de un vector de 1 millón de números enteros que se encuentra distribuido entre 10 procesos Worker (es decir, cada Worker tiene un vector de 100 mil números). Para ello, existe un Coordinador que determina el momento en que se debe realizar el cálculo de este promedio y que, además, se queda con el resultado.
 **Nota:** maximizar la concurrencia; este cálculo se hace una sola vez.
 
-```Ada
+```vhdl
 PROCEDURE ej7 IS
 	
 	TASK Coordinador IS

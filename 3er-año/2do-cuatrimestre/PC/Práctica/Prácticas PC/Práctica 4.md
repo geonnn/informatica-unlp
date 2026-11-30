@@ -346,13 +346,12 @@ Process Cliente[id 0..N-1]
 chan aviso();
 chan pedirCabina(int);
 chan pagarCabina(int, int);
-chan[N] recibirCabina(int);
-chan[N] recibirTicket(Ticket);
+chan recibirCabina[N](int);
+chan recibirTicket[N](Ticket);
 
 Process Empleado
 {
 	cola qLibres = {0, 1, ..., 9};
-	cola qEspera;
 	int idC;
 	int cabina;
 	Ticket t;
@@ -361,32 +360,20 @@ Process Empleado
 	{
 		receive aviso();
 		
-		if (not empty(pagarCabina)) 
+		if (empty(pagarCabina) AND not qLibres.IsEmpty())
 		{
-			receive pagarCabina(idC, cabina);
-			t = Cobrar(idC); // cobra al cliente idC.
-			send recibirTicket[idC](t);
-			
-			if (not qEspera.IsEmpty())
-			{
-				idC = qEspera.Pop();
-				send recibirCabina[idC](cabina);
-			}
-			else
-				qLibres.push(cabina);
+			receive pedirCabina(idC);
+			qLibres.Pop(cabina);
+			send recibirCabina[idC](cabina);
 		}
 		else
 		{
-			receive pedirCabina(idC);
-			
-			if (not qLibres.IsEmpty())
-			{
-				cabina = qLibres.Pop();
-				send recibirCabina[idC](cabina);
-			}
-			else
-				qEspera.push(idC);
+			receive pagarCabina(idC, cabina);
+			t = Cobrar(idC);
+			send recibirTicket[idC](t);
+			qLibres.Push(cabina);
 		}
+		
 	}
 }
 
