@@ -473,32 +473,113 @@ Host A (Reloj A = 100)                             Host B (Reloj B = 450)
 ---
 ## 9. Para la captura *tcp-captura.pcap*, responder las siguientes preguntas.
 - **a. ¿Cuántos intentos de conexiones TCP hay?**
+	Hay 6 intentos de conexiones TCP \[Flags SYN].
 - **b. ¿Cuáles son la fuente y el destino (IP:port) para c/u?**
+	- 10.0.2.10:46907 -> 10.0.4.10:5001
+	- 10.0.2.10:45670 -> 10.0.4.10:7002 (Fallida, responde con RST)
+	- 10.0.2.10:45671 -> 10.0.4.10:7002 (Fallida, responde con RST)
+	- 10.0.2.10:46910 -> 10.0.4.10:5001
+	- 10.0.2.10:54424 -> 10.0.4.10:9000
+	- 10.0.2.10:54425 -> 10.0.4.10:9000
 - **c. ¿Cuántas conexiones TCP exitosas hay en la captura? ¿Cómo diferencia las exitosas de las que no lo son? ¿Cuáles flags encuentra en cada una?**
+	Son exitosas 4 de 6 conexiones TCP. A las exitosas se les responde con los flags \[SYN, ACK] y el cliente completa el 3-way handshake con \[ACK]. A las fallidas se les responde inmediatamente con los flags \[RST, ACK], dando a entender que el puerto deseado para la conexión TCP se encuentra cerrado (no hay socket en estado LISTEN).
 - **d. Dada la primera conexión exitosa, responder:**
   - i. ¿Quién inicia la conexión?
+	El host 10.0.2.10 desde el puerto 46907.
   - ii. ¿Quién es el servidor y quién el cliente?
+	El cliente es 10.0.2.10, que desde el puerto 46907 envía el primer \[SYN], realizando lo que se conoce como apertura activa. El servidor 10.0.4.10 que le responde con \[SYN, ACK] realiza apertura pasiva escuchando en el puerto 5001.
   - iii. ¿En qué segmentos se ve el 3-way handshake?
+	Segmentos 3, 4 y 5.
   - iv. ¿Cuáles ISNs se intercambian?
+	  - Cliente: Sequence Number (raw): 2218428254
+	  - Servidor: Sequence Number (raw): 1292618479
   - v. ¿Cuál MSS se negoció?
+	1460 bytes = Máximo ethernet(1500) - (Header IP(20) + Header TCP(20)).
   - vi. ¿Cuál de los dos hosts envía la mayor cantidad de datos (IP:port)?
+	El cliente 10.0.2.10:46907 es el que envía mayor cantidad de datos. Al finalizar la conexión el número de ACK del servidor es 786458. Restando 2 por el ACK inicial y el FIN (también inició el cierre el cliente) se puede deducir que el cliente envió **786.456 bytes**. El servidor finaliza con número de secuencia 1: no envió ningún dato, el 1 es por el ACK inicial. El cliente finaliza con ACK = 2 por el ACK y el FIN del servidor.
 - **e. Identificar el primer segmento de datos (origen, destino, tiempo, número de fila y número de secuencia TCP).**
+	El primer segmento de datos es el 6:
+	`6	0.151826	0.000212	10.0.2.10	10.0.4.10	TCP	90	46907 → 5001 [PSH, ACK] Seq=1 Ack=1 Win=14608 Len=24 TSval=120670 TSecr=120650`
   - i. ¿Cuántos datos lleva?
+	Lleva 24 bytes de datos.
   - ii. ¿Cuándo es confirmado (tiempo, número de fila y número de secuencia TCP)?
+	Es confirmado en la fila siguiente:
+	`7	0.151925	0.000099	10.0.4.10	10.0.2.10	TCP	66	5001 → 46907 [ACK] Seq=1 Ack=25 Win=14480 Len=0 TSval=120688 TSecr=120670`
   - iii. La confirmación, ¿qué cantidad de bytes confirma?
+	El servidor responde con ACK=25. El segmento comenzó con ACK=1 (por el SYN inicial) y se confirman los 24 bytes de datos 1+24=25. Se espera el byte siguiente, entonces ACK=25.
 - **f. ¿Quién inicia el cierre de la conexión? ¿Qué flags se utilizan? ¿En cuáles segmentos se ve (tiempo, número de fila y número de secuencia TCP)?**
+	El cliente inicia el cierre de la conexión:
+	`958	75.090196	0.015102	10.0.2.10	10.0.4.10	TCP	234	46907 → 5001 [FIN, PSH, ACK] Seq=786289 Ack=1 Win=14608 Len=168 TSval=137726 TSecr=137707`
+	`959	75.091719	0.001523	10.0.4.10	10.0.2.10	TCP	66	5001 → 46907 [FIN, ACK] Seq=1 Ack=786458 Win=315664 Len=0 TSval=139423 TSecr=137726`
+	`960	75.247457	0.155738	10.0.2.10	10.0.4.10	TCP	66	46907 → 5001 [ACK] Seq=786458 Ack=2 Win=14608 Len=0 TSval=139443 TSecr=139423`
+	Utiliza el flag \[FIN] para indicar el cierre de conexión. El servidor responde con \[FIN, ACK] y luego el cliente termina con \[ACK].
 
 ---
 ## 10. Responda las siguientes preguntas respecto del mecanismo de control de flujo.
 - **a. ¿Quién lo activa? ¿De qué forma lo hace?**
 - **b. ¿Qué problema resuelve?**
 - **c. ¿Cuánto tiempo dura activo y qué situación lo desactiva?**
+### **a. ¿Quién lo activa? ¿De qué forma lo hace?**
+
+- **Quién lo activa:**
+    El mecanismo lo activa y comanda el **receptor** de la conexión TCP (es un mecanismo extremo a extremo _App-to-App_ enfocado en el destino).
+- **De qué forma lo hace:**  
+    Lo hace a través del campo **`Window Size` (o `rwnd` - _Receive Window_)** presente en la cabecera de los segmentos TCP (habitualmente en los segmentos de confirmación ACK o en segmentos de datos bidireccionales).
+    - El receptor calcula dinámicamente el espacio libre real disponible en su buffer de recepción: $\text{rwnd} = \text{RcvBuffer} - (\text{LastByteRcvd} - \text{LastByteRead})$
+    - Si la aplicación receptora no consume los datos a tiempo y el buffer se llena por completo, el receptor activa el freno del emisor anunciando una **ventana en cero (`rwnd = 0` / _TCP Zero Window_)**. Al recibir este anuncio, el emisor detiene inmediatamente el despacho de nuevos datos de aplicación.
+
+---
+### **b. ¿Qué problema resuelve?**
+
+Resuelve el problema de la **disparidad de velocidades entre emisor y receptor (desbordamiento de buffer en el destino)**:
+
+- **Protege al receptor:** Previene que un emisor rápido o con gran ancho de banda abrume y desborde el buffer de recepción (**`RxBuffer`**) de un host receptor más lento o cuya aplicación esté demorada leyendo datos.
+- **Evita el descarte y retransmisiones innecesarias:** Si los segmentos llegaran a un buffer lleno, el receptor se vería forzado a descartarlos, generando pérdidas locales y retransmisiones que desperdiciarían tiempo y ancho de banda en la red.
+- _(Diferencia con control de congestión:_ El control de flujo **solo contempla el estado de memoria del receptor**, no la capacidad ni los cuellos de botella de los routers intermedios de la red).
+
+---
+### **c. ¿Cuánto tiempo dura activo y qué situación lo desactiva?**
+
+- **Cuánto tiempo dura activo:**  
+    Permanece activo (bloqueando la transmisión de datos regulares) **durante todo el tiempo en que el buffer del receptor continúe saturado y su ventana permanezca en `rwnd = 0`**.
+    - Para evitar un bloqueo indefinido o un punto muerto (_deadlock_) en caso de que se pierda el paquete que avisa la reapertura de la ventana, el emisor activa un temporizador llamado **Persist Timer**.
+    - Al expirar este temporizador, el emisor envía periódicamente segmentos de prueba de 1 byte denominados **`Zero Window Probes`** para forzar al receptor a responder con un ACK y conocer el estado actualizado de su buffer.
+- **Qué situación lo desactiva:**  
+    Se desactiva cuando la **aplicación del receptor lee datos del `RxBuffer`**, liberando espacio en memoria, lo que permite que el receptor transmita un segmento con una **actualización de ventana (`Window Update`)** anunciando una ventana mayor a cero (**`rwnd > 0`**). Al recibir este valor, el emisor reanuda de inmediato el flujo de datos.
 
 ---
 ## 11. Responda las siguientes preguntas respecto del mecanismo de control de congestión.
 - **a. ¿Quién activa el mecanismo de control de congestión? ¿Cuáles son los posibles disparadores?**
 - **b. ¿Qué problema resuelve?**
 - **c. Diferencie `slow start` de `congestion-avoidance`.**
+### **a. ¿Quién activa el mecanismo de control de congestión? ¿Cuáles son los posibles disparadores?**
+
+- **Quién lo activa:**  
+    Lo gestiona y activa el **emisor (_Sender_)** de la conexión TCP.  
+    A diferencia de tecnologías asistidas por la red (como ATM ABR), el esquema estándar de TCP implementa un **control de congestión de extremo a extremo (_End-to-End_)**: la red no avisa explícitamente a los extremos, sino que el emisor infiere el estado de la red a partir de eventos observados.
+- **Posibles disparadores (eventos de detección de congestión):**
+    1. **Expiración del temporizador de retransmisión (_Timeout_ / RTO):** Ocurre cuando el emisor no recibe ningún acuse de recibo antes de que venza el temporizador; se asume una **congestión severa** en la red.
+    2. **Recepción de 3 ACKs duplicados (_Fast Retransmit_):** El emisor recibe 3 confirmaciones idénticas repetidas para el mismo segmento. Indica una **congestión moderada**, ya que los segmentos posteriores continuaron fluyendo a través de la red hasta llegar al receptor.
+    3. **Notificación ECN (si está habilitado):** Recepción de un segmento ACK con el flag **`ECE` (_ECN-Echo_)** activado, que alerta que un router intermedio experimentó congestión y marcó los paquetes IP con **`CE` (_Congestion Experienced_)** sin llegar a descartarlos.
+
+---
+### **b. ¿Qué problema resuelve?**
+
+Resuelve el problema de la **sobrecarga y colapso de la red interconectada (_Buffer Overflow_ en routers)**:
+
+- **Protege a los enlaces y routers intermedios:** Evita que múltiples emisores transmitan datos a una tasa superior a la que la red y sus buffers pueden conmutar o encolar.
+- **Reduce retrasos y pérdida de paquetes:** Sin control de congestión, los buffers de los routers colapsarían, produciendo demoras enormes de encolado, descartes masivos de paquetes y una avalancha de retransmisiones que desperdiciarían el ancho de banda.
+- **Diferencia con el control de flujo:** Mientras que el control de flujo protege al _receptor_ (evita llenar el `rwnd`), el control de congestión **protege a la infraestructura de la _red_** (calculando dinámicamente la ventana de congestión **`cwnd`**). La tasa efectiva de envío se rige por: $\mathbf{\text{Ventana Máxima de Envío} = \min(\text{rwnd}, \text{cwnd})}$
+
+---
+### **c. Diferencie _Slow Start_ de _Congestion Avoidance_**
+
+| Característica                      | _Slow Start_ (Arranque Lento)                                                                                                                      | _Congestion Avoidance_ (Evitación de Congestión)                                                                         |
+| :---------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| **Condición de activación**         | Se activa al inicio de la conexión o tras ocurrir un _Timeout_ (cuando **`cwnd < ssthresh`**).                                                     | Se activa cuando la ventana de congestión alcanza o supera el umbral (cuando **`cwnd >= ssthresh`**).                    |
+| **Comportamiento de crecimiento**   | **Crecimiento Exponencial:** La ventana se **duplica en cada RTT**.                                                                                | **Crecimiento Lineal (AIMD):** La ventana **se incrementa en 1 MSS en cada RTT**.                                        |
+| **Mecanismo de incremento por ACK** | Por cada ACK nuevo recibido, incrementa: `cwnd = cwnd + 1 MSS`.                                                                                    | Por cada ACK nuevo recibido, incrementa de forma fraccionaria: `cwnd = cwnd + MSS * (MSS / cwnd)`.                       |
+| **Objetivo**                        | **Sondear rápidamente la red:** Pasar de una tasa inicial mínima (1 o pocos MSS) a una tasa operativa apreciable en pocos RTTs sin saturar la red. | **Aproximación cautelosa al límite:** Buscar el ancho de banda disponible paso a paso para no generar pérdidas abruptas. |
 
 ---
 ## 12. Para la captura *udp-captura.pcap*, responder las siguientes preguntas.

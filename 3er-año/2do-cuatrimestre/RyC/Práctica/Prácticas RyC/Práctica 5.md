@@ -267,7 +267,7 @@ El **MSS** es la **cantidad máxima de datos de la capa de aplicación (carga ú
 - **Diferencia clave con la MTU:**
     - La **MTU** (_Maximum Transmission Unit_) es el tamaño máximo de la trama que puede transportar el protocolo de la capa de enlace (por ejemplo, 1500 bytes en Ethernet).
     - El **MSS cuenta únicamente los datos útiles de aplicación**, es decir, no incluye los encabezados de red ni de transporte.
-    - Su valor se calcula normalmente a partir de la MTU del enlace local restando la longitud de los encabezados fijos de IP y TCP: \[\text{MSS} = \text{MTU} - \text{Longitud Header IP (20 bytes)} - \text{Longitud Header TCP (20 bytes)}\] Para un enlace estándar Ethernet (MTU = 1500 bytes), el valor típico de MSS es: \[\text{MSS} = 1500 - 40 = 1460 \text{ bytes}\]
+    - Su valor se calcula normalmente a partir de la MTU del enlace local restando la longitud de los encabezados fijos de IP y TCP: $\text{MSS} = \text{MTU} - \text{Longitud Header IP (20 bytes)} - \text{Longitud Header TCP (20 bytes)}$ Para un enlace estándar Ethernet (MTU = 1500 bytes), el valor típico de MSS es: $\text{MSS} = 1500 - 40 = 1460 \text{ bytes}$
 
 ---
 ### **2. ¿Cuándo se negocia?**
@@ -395,8 +395,6 @@ Cuando un segmento TCP con el flag **`SYN`** activo llega a un host de destino y
 El flag `RST` (_Reset_) indica al emisor que la conexión no puede establecerse o es rechazada de forma inmediata.
 
 ---
-### **Desarrollo de los incisos**
-
 #### **a. Envío con `hping3` al puerto 22 (puerto abierto / SSH)**
 
 El puerto 22 suele estar abierto por el servicio de SSH. Para enviar paquetes con el flag SYN activo:
@@ -411,7 +409,6 @@ sudo hping3 -S -p 22 -c 2 <IP_VM>
 - **Significado:** El puerto está en estado **`LISTEN`**; el servidor acepta el inicio del saludo de tres vías (_three-way handshake_) y responde con su propio `SYN` y la confirmación del `SYN` del cliente.
 
 ---
-
 #### **b. Envío con `hping3` al puerto 40 (puerto cerrado)**
 
 El puerto 40 es un puerto reservado/no utilizado comúnmente donde no corre ningún servicio en la máquina virtual:
@@ -426,7 +423,6 @@ sudo hping3 -S -p 40 -c 2 <IP_VM>
 - **Significado:** Como ningún proceso tiene abierto el socket en modo pasivo en ese puerto, el kernel genera un segmento de **reseteo (`RST`)** para abortar el intento de conexión.
 
 ---
-
 #### **c. Diferencias y explicación**
 
 - **Diferencia observada:**
