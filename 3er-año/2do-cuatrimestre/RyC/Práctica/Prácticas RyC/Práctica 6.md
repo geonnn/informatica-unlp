@@ -592,6 +592,112 @@ Resuelve el problema de la **sobrecarga y colapso de la red interconectada (_Buf
 - **g. Dada la primera comunicación en la cual se ven datos en ambos sentidos (identificar el primer datagrama):**
   - i. ¿Cuál es la dirección IP que envía el primer datagrama? ¿Desde cuál puerto?
   - ii. ¿Cuántos datos se envían en un sentido y en el otro?
+### **a. ¿Cuántas comunicaciones (srcIP, srcPort, dstIP, dstPort) UDP hay en la captura?**
+
+Analizando los datagramas UDP (incluyendo aquellos que Wireshark diseca bajo protocolos de aplicación específicos como _DAYTIME_, _RSIP_ o _THRIFT_ por el contenido de su carga útil):
+
+- **Si se consideran los flujos unidireccionales (4-uplas explícitas `srcIP:srcPort → dstIP:dstPort`):**
+    Se identifican **10 flujos unidireccionales distintos**:
+    1. `10.0.2.10:0 → 10.0.30.10:8003` _(paquetes 1 al 63)_.
+    2. `10.0.2.10:dinámico → 10.0.3.10:13` _(DAYTIME, paquetes 69 y 71)_.
+    3. `10.0.2.10:dinámico → 10.0.3.10:4555` _(RSIP, paquete 73)_.
+    4. `10.0.2.10:9004 → 10.0.3.10:9045` _(paquetes 79 y 82)_.
+    5. `10.0.3.10:9045 → 10.0.2.10:9004` _(paquetes 80 y 81)_.
+    6. `10.0.2.10:9004 → 1.1.1.1:9045` _(paquetes 83 al 725)_.
+    7. `10.0.2.10:53300 → 10.0.4.10:9045` _(paquete 727)_.
+    8. `10.0.2.10:59053 → 10.0.4.10:8003` _(paquetes 729, 730 y 733)_.
+    9. `10.0.4.10:8003 → 10.0.2.10:59053` _(paquetes 731 y 732)_.
+    10. `10.0.2.10:8003 → 10.0.4.10:8003` _(paquetes 734 al 3053, tráfico masivo)_.
+    
+- **Si se consideran las conversaciones o sesiones lógicas entre pares de endpoints (bidireccionales):**  
+    Se identifican **7 conversaciones lógicas**:
+    1. `10.0.2.10:0` <-> `10.0.30.10:8003`
+    2. `10.0.2.10` <-> `10.0.3.10:13` (DAYTIME)
+    3. `10.0.2.10` <-> `10.0.3.10:RSIP`
+    4. `10.0.2.10:9004` <-> `10.0.3.10:9045`
+    5. `10.0.2.10:9004` <-> `1.1.1.1:9045`
+    6. `10.0.2.10:53300` <-> `10.0.4.10:9045`
+    7. `10.0.2.10` <-> `10.0.4.10` (en los puertos `59053 ↔ 8003` y `8003 ↔ 8003`).
+
+---
+### **b. ¿Cómo se podrían identificar las exitosas de las que no lo son?**
+
+Dado que UDP es un protocolo no orientado a conexión y no posee señalizaciones de estado, acuses de recibo (_ACK_) ni retransmisiones propias a nivel de transporte:
+
+1. **Identificación de comunicaciones fallidas:**
+    - **Por mensajes de error ICMP de la capa de red:**
+        - **`ICMP Destination Unreachable (Port Unreachable - Tipo 3, Código 3)`**: Alerta que el datagrama llegó al host destino pero este no tenía ningún socket escuchando en ese puerto UDP (por ejemplo, paquetes 70, 72 y 74 para los puertos 13 y RSIP en `10.0.3.10`; paquete 728 para el puerto 9045 en `10.0.4.10`; y paquetes 3054–3061 tras el cierre del puerto 8003).
+        - **`ICMP Time-to-Live exceeded (Tipo 11)`**: Alerta que el datagrama no pudo alcanzar la red de destino por expirar su TTL en los routers intermedios (por ejemplo, devueltos por `10.0.0.2` para los envíos a `10.0.30.10` y `1.1.1.1`).
+2. **Identificación de comunicaciones exitosas:**
+    - **Por la presencia de tráfico de respuesta:** Si la aplicación destino responde con datagramas en sentido inverso (como ocurre en `10.0.3.10:9045 → 10.0.2.10:9004` o `10.0.4.10:8003 → 10.0.2.10:59053`).
+    - **Por la ausencia de mensajes ICMP de error:** Asumiendo que el datagrama fue entregado y absorbido satisfactoriamente por el proceso en el socket de destino.
+
+---
+### **c. ¿UDP puede utilizar el modelo cliente/servidor?**
+
+**Sí**.
+El modelo cliente/servidor es un paradigma de diseño de la **capa de aplicación**, independiente de si la capa de transporte subyacente es orientada a conexión o no:
+
+- El **servidor** crea un socket UDP, lo enlaza a un puerto bien conocido o prefijado (`bind`) y queda a la escucha esperando recibir datagramas (`recvfrom`).
+- El **cliente** crea su propio socket UDP y despacha datagramas dirigidos a la dirección IP y puerto del servidor (`sendto`).
+- Servicios fundamentales como **DNS**, **DHCP**, **NTP** y **TFTP** funcionan bajo el modelo cliente/servidor sobre UDP.
+
+---
+### **d. ¿Qué servicios o aplicaciones suelen utilizar este protocolo? ¿Qué requerimientos tienen?**
+
+- **Servicios y aplicaciones habituales:**
+    - **Consultas transaccionales breves:** **DNS** (resolución de nombres), **DHCP** (configuración dinámica de red), **NTP** (sincronización horaria), **SNMP** (monitoreo).
+    - **Multimedia y tiempo real:** **VoIP**, videoconferencias, streaming de audio/video (usando **RTP**) y videojuegos multijugador online.
+    - **Transporte web moderno:** Protocolos como **QUIC** (base de **HTTP/3**).
+    - **Comunicaciones de difusión:** Aplicaciones que requieren **Broadcast** o **Multicast**.
+- **Requerimientos de estas aplicaciones:**
+    - **Baja latencia y mínimo retardo:** No toleran la demora añadida por el saludo de 3 vías de TCP.
+    - **Tolerancia a pérdidas parciales de información:** En audio/video en vivo es preferible perder un paquete antes que pausar la reproducción esperando su retransmisión.
+    - **Baja sobrecarga (_low overhead_):** Cabecera fija y ligera de solo **8 bytes** (contra los 20–60 bytes de TCP).
+    - **Control de velocidad propio:** No desean verse limitadas o frenadas por los algoritmos de control de congestión o de flujo de TCP.
+
+---
+### **e. ¿Qué hace el protocolo UDP en relación al control de errores?**
+
+- **Detección de errores en bits:** UDP cuenta únicamente con un campo **`Checksum`** de 16 bits que cubre el encabezado UDP, los datos útiles y un pseudo-encabezado IP.
+- **Acción ante error:** Si el receptor comprueba que el checksum no coincide (datos corruptos), **descarta el datagrama en silencio**.
+- **Lo que NO hace:**
+    - **No realiza corrección ni recuperación:** No envía acuses de recibo negativos (_NAK_) ni solicita retransmisiones.
+    - **No garantiza orden ni descarta duplicados:** No cuenta con números de secuencia ni de reconocimiento.
+    - _(Nota: En IPv4 el checksum de UDP es incluso opcional y puede colocarse en 0; en IPv6 es obligatorio)_. Si la aplicación requiere confiabilidad, debe implementarla por su propia cuenta.
+
+---
+### **f. Con respecto a los puertos vistos en las capturas, ¿observa algo particular que lo diferencie de TCP?**
+
+1. **Uso de puerto origen igual a `0`:**  
+    En los paquetes 1 al 63 se observa `0 → 8003`. Según la RFC 768 de UDP, el puerto de origen es opcional y puede configurarse en **`0`** si el emisor no espera ni requiere una respuesta. En TCP esto es inviable, ya que siempre se exige un puerto origen válido para poder recibir el `SYN+ACK` y los acuses de recibo.
+2. **Mismo puerto de origen y destino (`8003 → 8003`):**  
+    En los paquetes 734 al 3053 ambos puertos coinciden en `8003`. En TCP es atípico, pues el sistema operativo asigna dinámicamente un puerto efímero alto al cliente para diferenciar la conexión.
+3. **Puertos estáticos/simétricos en ambos extremos:**  
+    Se observan flujos entre puertos prefijados manualmente por el usuario (`9004 → 9045` y `9045 → 9004`), lo cual es habitual en pruebas con herramientas como `netcat` en modo UDP (`nc -u -p ...`).
+
+---
+### **g. Dada la primera comunicación en la cual se ven datos en ambos sentidos:**
+
+- **Primer datagrama de la comunicación:**  
+    Corresponde a la **Fila 79** (tiempo `59.092837 s`).
+    
+- **i. ¿Cuál es la dirección IP que envía el primer datagrama? ¿Desde cuál puerto?**
+    
+    - **Dirección IP origen:** **`10.0.2.10`**
+    - **Puerto origen:** **`9004`**  
+        _(Enviado hacia `10.0.3.10:9045`)_.
+- **ii. ¿Cuántos datos se envían en un sentido y en el otro?**  
+    Analizando los cuatro datagramas de este intercambio (filas 79 a 82):
+    
+    - **Sentido `10.0.2.10:9004 → 10.0.3.10:9045`:**
+        - Fila 79: `Len = 4` bytes.
+        - Fila 82: `Len = 5` bytes.
+        - **Total enviado:** **`9 bytes`**.
+    - **Sentido `10.0.3.10:9045 → 10.0.2.10:9004`:**
+        - Fila 80: `Len = 7` bytes.
+        - Fila 81: `Len = 5` bytes.
+        - **Total enviado:** **`12 bytes`**.
 
 ---
 ## 13. Dada la salida que se muestra en la imagen, responda los ítems debajo.
@@ -623,3 +729,30 @@ tcp    LISTEN     :1:25                 :::*                    (("master",11457
   - d. `hping3 -S -p 110 10.100.25.135`
 
 - ¿Cuántas conexiones distintas hay establecidas? Justifique.
+
+### a.
+Se recibe un mensaje de error de control ICMP: Destination Unreachable (Port Unreachable). En la tabla no se observa ningún socket UDP a la escucha en el puerto 3306, entonces el kernel descarta el datagrama UDP y devuelve un mensaje ICMP.
+
+### b.
+Se envía un segmento TCP con el flag SYN al puerto 25 de `10.100.25.135`. En la tabla no se observa ningún socket TCP `10.100.25.135:25`, por lo que se puede asumir que para la interfaz de red con dicha IP, el puerto 25 está cerrado. Al recibir un segmento TCP en un puerto cerrado, TCP responde con los flags \[RST, ACK].
+
+### c.
+Se envía un segmento TCP con flag SYN a `10.100.25.135:22`. En la tabla se ve `tcp LISTEN *:22`, esto significa que se escucha el puerto 22 en todas las interfaces de red. Se recibe el segmento TCP y se responde con \[SYN, ACK].
+
+### d.
+Se envía un segmento TCP con flag SYN a `10.100.25.135:110`. Mismo caso que **b.**
+
+### ¿Cuántas conexiones distintas hay establecidas? Justifique
+
+Hay **3 conexiones distintas establecidas**:
+
+1. **Conexión local 1:**  
+    `127.0.0.1:34338` (proceso cliente `ruby`) <-> `127.0.0.1:3306` (proceso servidor `mysqld`).
+2. **Conexión local 2:**  
+    `127.0.0.1:48717` (proceso cliente `ruby`) <-> `127.0.0.1:3306` (proceso servidor `mysqld`).
+3. **Conexión remota 3:**  
+    `200.100.120.210:61576` (cliente remoto) -> `10.100.25.135:22` (servidor local `sshd`).
+
+- **Justificación:**  
+    En la salida de `ss` figuran **5 entradas en estado `ESTAB`**, pero las primeras cuatro corresponden a dos comunicaciones locales sobre la interfaz de _loopback_ (`127.0.0.1`). Dado que en las comunicaciones internas ambos extremos residen en el mismo host, `ss` lista un socket para el cliente (`ruby`) y otro para el servidor (`mysqld`) por cada conexión. La quinta entrada es una conexión SSH remota.  
+    _(Nota: la entrada con IP `43.226.162.110:29148` en el puerto 443 está en estado `TIME-WAIT`, por lo que se encuentra finalizada y en período de espera temporizada, no establecida)_.
